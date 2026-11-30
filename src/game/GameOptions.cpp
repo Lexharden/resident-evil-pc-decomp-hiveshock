@@ -20,6 +20,7 @@
 #include "SFXIds.h"
 #include "saturn/SaturnBattle.h"
 #include "TitleMenuFont.h"
+#include "hiveshock/HiveShock.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -78,6 +79,7 @@ enum {
     PAGE_INPUT,
     PAGE_GAME,
     PAGE_BONUS,
+    PAGE_HIVESHOCK,
     PAGE_COUNT
 };
 
@@ -431,6 +433,7 @@ static void page_root(unsigned int nav)
     opt_row("INPUT",   "KEYBOARD AND GAMEPAD CONTROLS");
     opt_row("GAME",    "GAME MODE, REGION AND RULES");
     opt_row("BONUS",   "OUTFITS AND BONUS WEAPONS");
+    opt_row("HIVESHOCK", "EFFECTS SENT BY YOUR LIVE VIEWERS");
     opt_row("EXIT GAME", "QUIT TO THE DESKTOP");
     opt_row("BACK",    "RETURN TO THE TITLE SCREEN");
 
@@ -467,9 +470,11 @@ static void page_root(unsigned int nav)
         opt_sfx(SFX_TITLE_CANCEL);
     } else if (nav & NAV_CONFIRM) {
         if (*cursor == 4) {
+            opt_goto(PAGE_HIVESHOCK);
+        } else if (*cursor == 5) {
             s_confirmQuit = 1;          // 1 = NO selected, 2 = YES selected
             opt_sfx(SFX_TITLE_TYPE02);
-        } else if (*cursor == 5) {
+        } else if (*cursor == 6) {
             s_done = 1;
             opt_sfx(SFX_TITLE_CANCEL);
         } else {
@@ -482,7 +487,7 @@ static void page_root(unsigned int nav)
     if (s_quitting) {
         opt_text(OPT_ROW_X, OPT_HELP_Y - 14, COL_GOOD, "CLOSING...");
     } else if (s_confirmQuit) {
-        const int y = OPT_ROW_Y + 6 * OPT_ROW_PITCH + 8;
+        const int y = OPT_ROW_Y + 7 * OPT_ROW_PITCH + 8;
         opt_rect(OPT_ROW_X - 4, y - 4, 288 + 8, 40, 0x30, 40);
         opt_text(OPT_ROW_X + 8, y, COL_SELECTED, "EXIT TO THE DESKTOP?");
         opt_text(OPT_ROW_X + 8,   y + 16, s_confirmQuit == 1 ? COL_SELECTED : COL_NORMAL,
@@ -547,6 +552,7 @@ static void page_root_ingame(unsigned int nav)
     s_rowCount = 0;
     opt_row("DISPLAY", "WINDOW MODE, RESOLUTION, VSYNC");
     opt_row("INPUT",   "KEYBOARD AND GAMEPAD CONTROLS");
+    opt_row("HIVESHOCK", "EFFECTS SENT BY YOUR LIVE VIEWERS");
     opt_row("BACK TO TITLE", "UNSAVED PROGRESS IS LOST");
     opt_row("BACK", "RETURN TO THE GAME");
 
@@ -576,9 +582,11 @@ static void page_root_ingame(unsigned int nav)
         opt_sfx(SFX_TITLE_CANCEL);
     } else if (nav & NAV_CONFIRM) {
         if (*cursor == 2) {
+            opt_goto(PAGE_HIVESHOCK);
+        } else if (*cursor == 3) {
             s_confirmQuit = 1;
             opt_sfx(SFX_TITLE_TYPE02);
-        } else if (*cursor == 3) {
+        } else if (*cursor == 4) {
             s_done = 1;
             opt_sfx(SFX_TITLE_CANCEL);
         } else {
@@ -590,7 +598,7 @@ static void page_root_ingame(unsigned int nav)
     opt_draw_rows(*cursor, 288);
     ingame_draw_session_info();
     if (s_confirmQuit) {
-        const int y = OPT_ROW_Y + 4 * OPT_ROW_PITCH + 8;
+        const int y = OPT_ROW_Y + 5 * OPT_ROW_PITCH + 8;
         opt_rect(OPT_ROW_X - 4, y - 4, 288 + 8, 40, 0x30, 40);
         opt_text(OPT_ROW_X + 8, y, COL_SELECTED, "RETURN TO THE TITLE SCREEN?");
         opt_text(OPT_ROW_X + 8,   y + 16, s_confirmQuit == 1 ? COL_SELECTED : COL_NORMAL,
@@ -1131,6 +1139,92 @@ static void page_game(unsigned int nav)
 }
 
 // ---------------------------------------------------------------------------
+// HIVESHOCK - the live-stream bridge (game/hiveshock/HiveShock.h). Changes
+// take effect at once (the listener opens or closes on the next frame) and
+// are written to config.ini [HiveShock] when the page is left.
+// ---------------------------------------------------------------------------
+static int s_hsTestFrames = 0;      // "TEST SENT" note under the rows
+
+static void page_hiveshock(unsigned int nav)
+{
+    static char statusHelp[48];
+    const int status = hiveshock_status();
+
+    s_rowCount = 0;
+    OptRow* r = opt_row("HIVESHOCK", "LET THE HIVESHOCK APP SEND EFFECTS");
+    opt_row_value(r, g_hiveShock.enabled ? "ON" : "OFF", 1);
+
+    snprintf(statusHelp, sizeof(statusHelp), "PORT %d, %s", g_hiveShock.port,
+             g_hiveShock.allowLan ? "OPEN TO THE NETWORK" : "THIS PC ONLY");
+    r = opt_row("STATUS", statusHelp);
+    opt_row_value(r, status == HIVESHOCK_STATUS_ERROR     ? "PORT IN USE"
+                   : status == HIVESHOCK_STATUS_LISTENING ? "WAITING"
+                   : status == HIVESHOCK_STATUS_ACTIVE    ? "RECEIVING"
+                                                          : "OFF", 0);
+    r->enabled = 0;
+
+    r = opt_row("ALLOW LAN", "HIVESHOCK ON A PHONE OR OTHER PC");
+    opt_row_value(r, g_hiveShock.allowLan ? "ON" : "OFF", 1);
+    r = opt_row("BUBBLES", "SHOW WHO SENT EACH EFFECT");
+    opt_row_value(r, g_hiveShock.bubbles ? "ON" : "OFF", 1);
+    r = opt_row("ENEMY SPAWNS", "VIEWERS MAY SEND ENEMIES");
+    opt_row_value(r, g_hiveShock.enemySpawns ? "ON" : "OFF", 1);
+    r = opt_row("LETHAL EFFECTS", "INSTANT DEATH AND DEADLY POISON");
+    opt_row_value(r, g_hiveShock.lethal ? "ON" : "OFF", 1);
+    r = opt_row("DELETE SAVE", "VIEWERS MAY DELETE SAVES (.BAK KEPT)");
+    opt_row_value(r, g_hiveShock.deleteSave ? "ON" : "OFF", 1);
+    r = opt_row("SEND TEST", g_hiveShock.enabled ? "A TEST BUBBLE, SHOWN WHEN YOU PLAY"
+                                                 : "TURN HIVESHOCK ON FIRST");
+    r->enabled = g_hiveShock.enabled;
+    opt_row("BACK", NULL);
+
+    int* cursor = &s_cursor[PAGE_HIVESHOCK];
+    opt_move_cursor(cursor, nav);
+
+    const int step = (nav & NAV_RIGHT) ? 1 : (nav & NAV_LEFT) ? -1 : 0;
+    const int toggle = step != 0 || (nav & NAV_CONFIRM) != 0;
+    int leave = (nav & NAV_CANCEL) != 0;
+    if (toggle && !s_rows[*cursor].enabled) {
+        opt_sfx(SFX_TITLE_CANCEL);
+    } else if (toggle) {
+        switch (*cursor) {
+        case 0: g_hiveShock.enabled = !g_hiveShock.enabled;         opt_sfx(SFX_TITLE_TYPE01); break;
+        case 2: g_hiveShock.allowLan = !g_hiveShock.allowLan;       opt_sfx(SFX_TITLE_TYPE01); break;
+        case 3: g_hiveShock.bubbles = !g_hiveShock.bubbles;         opt_sfx(SFX_TITLE_TYPE01); break;
+        case 4: g_hiveShock.enemySpawns = !g_hiveShock.enemySpawns; opt_sfx(SFX_TITLE_TYPE01); break;
+        case 5: g_hiveShock.lethal = !g_hiveShock.lethal;           opt_sfx(SFX_TITLE_TYPE01); break;
+        case 6: g_hiveShock.deleteSave = !g_hiveShock.deleteSave;   opt_sfx(SFX_TITLE_TYPE01); break;
+        case 7:
+            if (nav & NAV_CONFIRM) {
+                hiveshock_queue_test();
+                s_hsTestFrames = 90;
+                opt_sfx(SFX_TITLE_TYPE02);
+            }
+            break;
+        case 8:
+            if (nav & NAV_CONFIRM) leave = 1;
+            break;
+        }
+    }
+    if (leave) {
+        ConfigFile_SaveHiveShock();
+        s_hsTestFrames = 0;
+        opt_goto(PAGE_ROOT);
+        return;
+    }
+
+    opt_draw_frame("OPTIONS - HIVESHOCK");
+    opt_draw_rows(*cursor, 288);
+    if (s_hsTestFrames > 0) {
+        s_hsTestFrames--;
+        opt_text(OPT_ROW_X, OPT_HELP_Y - 14, COL_GOOD, "TEST SENT");
+    } else if (hiveshock_pending_count() > 0) {
+        opt_text(OPT_ROW_X, OPT_HELP_Y - 14, COL_GOOD, "%d EFFECT(S) WAITING FOR THE GAME",
+                 hiveshock_pending_count());
+    }
+}
+
+// ---------------------------------------------------------------------------
 // BONUS
 // ---------------------------------------------------------------------------
 static const unsigned char kCharModelId[BONUS_CHAR_COUNT] = { CHAR_CHRIS, CHAR_JILL, CHAR_REBECCA };
@@ -1427,6 +1521,7 @@ void game_options_state(void)
         case PAGE_INPUT:   page_input(nav);   break;
         case PAGE_GAME:    page_game(nav);    break;
         case PAGE_BONUS:   page_bonus(nav);   break;
+        case PAGE_HIVESHOCK: page_hiveshock(nav); break;
         default:           page_root(nav);    break;
         }
         Task_sleep(1);
@@ -1506,6 +1601,7 @@ void ingame_options_menu(void)
         switch (s_page) {
         case PAGE_DISPLAY: page_display(nav);       break;
         case PAGE_INPUT:   page_input(nav);         break;
+        case PAGE_HIVESHOCK: page_hiveshock(nav);   break;
         default:           page_root_ingame(nav);   break;
         }
         Task_sleep(1);

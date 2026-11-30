@@ -37,6 +37,15 @@ original's quirks are preserved rather than cleaned up.
   dresses that character's cutscene NPC (`LoadNpcOutfit`: the outfit's mesh and
   texture on the NPC's own skeleton and animations, as the DC builds its own).
 
+- **HiveShock live-stream bridge (port-added, no original address).** The
+  HiveShock app (TikTok/Twitch) sends JSON-line effects to TCP 43000; the game
+  reports deaths/rooms to 127.0.0.1:43002. Off unless `[HiveShock] Enabled=1`
+  or OPTIONS > HIVESHOCK. Network code polls once per frame and never blocks
+  (`plat_net_*` in `src/platform/*/net.cpp`); effects are queued and applied in
+  `game_loop` only while the player is in control (`src/game/hiveshock/`).
+  The HiveShock profile is `config/profiles/resident-evil-1/` in that repo. See
+  `docs/HIVESHOCK.md`.
+
 - **WebP backgrounds and HD textures (port-added, no original address).** A
   `Stage<n>/rc*.webp` stands in for the `.pak` of the same name
   (`src/game/RoomBackgroundWebp.cpp`; overlay `.webp`, overlay `.pak`, base

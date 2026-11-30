@@ -94,6 +94,9 @@ set(RE1_SOURCES
     src/game/TaskScheduler.cpp
     src/game/TextureLoader.cpp
     src/game/GameOptions.cpp
+    src/game/hiveshock/HiveShockBridge.cpp
+    src/game/hiveshock/HiveShockBubbles.cpp
+    src/game/hiveshock/HiveShockEffects.cpp
     src/game/TitleMenuFont.cpp
     src/game/TitleScreen.cpp
     src/game/TmdAnimation.cpp
@@ -151,6 +154,7 @@ list(APPEND RE1_SOURCES
     src/platform/linux/crash.cpp
     src/platform/linux/stubs.cpp
     src/platform/linux/main.cpp
+    src/platform/linux/net.cpp
     src/marni/MarniDX_GL.cpp
     src/marni/MarniGLFuncs.cpp
 )
@@ -166,14 +170,22 @@ target_include_directories(residentevil PRIVATE src)
 # lives is distro-specific:
 #   Debian/Ubuntu   /usr/lib/i386-linux-gnu   (packages: *-dev:i386)
 #   Arch/CachyOS    /usr/lib32                (packages: lib32-*)
-# Detected rather than hardcoded so the same tree configures on both.
+#   Fedora          /usr/lib                  (packages: *.i686; 64-bit is lib64)
+# Detected rather than hardcoded so the same tree configures on all three;
+# -DRE1_M32_LIBDIR=<dir> overrides the detection. Fedora's /usr/lib is only
+# taken when the 32-bit loader is there, since every distro has a /usr/lib.
 # ---------------------------------------------------------------------------
-set(RE1_M32_LIBDIR "")
-foreach(cand "/usr/lib/i386-linux-gnu" "/usr/lib32")
-    if(RE1_M32_LIBDIR STREQUAL "" AND IS_DIRECTORY "${cand}")
-        set(RE1_M32_LIBDIR "${cand}")
+set(RE1_M32_LIBDIR "" CACHE PATH "Directory holding the 32-bit libraries (empty = detect)")
+if(RE1_M32_LIBDIR STREQUAL "")
+    foreach(cand "/usr/lib/i386-linux-gnu" "/usr/lib32")
+        if(RE1_M32_LIBDIR STREQUAL "" AND IS_DIRECTORY "${cand}")
+            set(RE1_M32_LIBDIR "${cand}")
+        endif()
+    endforeach()
+    if(RE1_M32_LIBDIR STREQUAL "" AND EXISTS "/usr/lib/ld-linux.so.2")
+        set(RE1_M32_LIBDIR "/usr/lib")
     endif()
-endforeach()
+endif()
 if(RE1_M32_LIBDIR STREQUAL "")
     message(FATAL_ERROR
         "No 32-bit library directory found (looked for /usr/lib/i386-linux-gnu "
@@ -188,7 +200,10 @@ if(RE1_M32_LIBDIR STREQUAL "")
         "dpkg -i --force-depends the downloaded libsdl2-dev:i386 - see the "
         "README's Linux section.\n"
         "  Arch/CachyOS:  enable [multilib] in /etc/pacman.conf; pacman -S "
-        "lib32-glibc lib32-gcc-libs sdl2 lib32-sdl2 ffmpeg lib32-ffmpeg")
+        "lib32-glibc lib32-gcc-libs sdl2 lib32-sdl2 ffmpeg lib32-ffmpeg\n"
+        "  Fedora:        dnf install glibc-devel.i686 libstdc++-devel.i686 "
+        "sdl2-compat-devel.i686 ffmpeg-devel.i686 (RPM Fusion) or "
+        "ffmpeg-free-devel.i686")
 endif()
 message(STATUS "32-bit library directory: ${RE1_M32_LIBDIR}")
 
@@ -231,7 +246,8 @@ endfunction()
 # runtime only, so the ordinary sdl2/ffmpeg packages supply the headers), but
 # Debian's i386 dev packages put them in the multiarch include directory, which
 # is not on the default search path.
-set(RE1_INCLUDE_HINTS /usr/include /usr/include/i386-linux-gnu)
+# Fedora's ffmpeg-devel puts its headers one folder down, in /usr/include/ffmpeg.
+set(RE1_INCLUDE_HINTS /usr/include /usr/include/i386-linux-gnu /usr/include/ffmpeg)
 find_path(RE1_SDL2_INCLUDE_DIR SDL.h
     PATH_SUFFIXES SDL2 HINTS ${RE1_INCLUDE_HINTS})
 if(NOT RE1_SDL2_INCLUDE_DIR)

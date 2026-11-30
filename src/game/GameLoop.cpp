@@ -25,6 +25,7 @@
 #include "saturn/SaturnBattle.h"
 #include "saturn/SaturnTyrant.h"
 #include "GameOptions.h"
+#include "hiveshock/HiveShock.h"
 
 // Forward declarations for functions only used within game_loop
 extern void FUN_00473f10(int* baseAddr, unsigned int bitIndex);
@@ -273,6 +274,11 @@ LAB_00480d7c:
                 } else {
                     g_debugMenuOpen = 0;
                 }
+
+                // Port-only: the next viewer-sent effect (HiveShock.h), applied
+                // before the entities update so the game reacts to it this
+                // frame. It waits while the player is not in control.
+                hiveshock_apply_frame();
                 if (((g_playerEntity.isBeingAttackedFlag == 0) &&
                      ((g_message_flags & 0x100) != 0) &&
                      ((g_message_flags & 0x40) != 0) &&
@@ -369,6 +375,9 @@ LAB_00480e89:
                     // 0x00480f6e-0x00480f70: 2D effects and room sprites
                     update_2d_effects();
                     DrawRoomSpr();
+
+                    // Port-only: who sent what, over the player (HiveShock.h).
+                    hiveshock_draw_frame();
                 }
 
                 // 0x00480f70-0x00480f90: Debug save menu

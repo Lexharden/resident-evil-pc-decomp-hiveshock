@@ -7,6 +7,7 @@
 #include "../platform/platform.h"
 #include "AssetPath.h"   // SetAssetBase / SetSaveRoot / SetAssetVersion
 #include "HdTextures.h"  // HdTextures_Configure
+#include "../game/hiveshock/HiveShock.h"  // g_hiveShock ([HiveShock])
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,6 +63,20 @@ const OwnedKey kGameKeys[] = {
     { "Game",   "WesternDifficulty" },
     { "Textures", "HdTextures" },
 };
+
+// The [HiveShock] keys (game/hiveshock/HiveShock.h). The player's too: only
+// the OPTIONS > HIVESHOCK page writes them (ConfigFile_SaveHiveShock).
+const OwnedKey kHiveShockKeys[] = {
+    { "HiveShock", "Enabled" },
+    { "HiveShock", "AllowLan" },
+    { "HiveShock", "Port" },
+    { "HiveShock", "EventPort" },
+    { "HiveShock", "Bubbles" },
+    { "HiveShock", "EnemySpawns" },
+    { "HiveShock", "LethalEffects" },
+    { "HiveShock", "DeleteSave" },
+};
+const int kHiveShockKeyCount = (int)(sizeof(kHiveShockKeys) / sizeof(kHiveShockKeys[0]));
 
 // -1 = not chosen in the menu: write what is running.
 int s_hdTexturesPending = -1;
@@ -444,6 +459,27 @@ void ConfigFile_EnsureExists(void)
         "; normal play.\n"
         "DumpTextures=0\n"
         "\n"
+        "[HiveShock]\n"
+        "; Live-stream effects from the HiveShock app (TikTok / Twitch gifts and\n"
+        "; chat): it sends commands to Port, the game reports deaths and rooms\n"
+        "; to 127.0.0.1:EventPort. Also set from OPTIONS > HIVESHOCK. See\n"
+        "; docs/HIVESHOCK.md.\n"
+        "; 1 = listen for HiveShock. 0 (default) = nothing listens at all.\n"
+        "Enabled=0\n"
+        "; 1 = accept commands from other machines on the network (HiveShock on\n"
+        "; a phone). 0 = this computer only.\n"
+        "AllowLan=0\n"
+        "Port=43000\n"
+        "EventPort=43002\n"
+        "; 1 = show who sent each effect in a bubble over the player.\n"
+        "Bubbles=1\n"
+        "; 1 = viewers may send enemies.\n"
+        "EnemySpawns=1\n"
+        "; 1 = allow the effects that can kill (instant death, deadly poison).\n"
+        "LethalEffects=1\n"
+        "; 1 = allow delete_save (renames every savedat*.dat to .bak).\n"
+        "DeleteSave=1\n"
+        "\n"
         "[Debug]\n"
         "; Master switch for the port-added debug features: F1 debug menu, F6\n"
         "; texture viewer, F8 collision overlay. 0 = off, 1 = on.\n"
@@ -577,6 +613,18 @@ BOOL ConfigFile_Load(void)
     g_bSaturnBattleGame = ReadInt(path, "Game", "BattleGame", 0) != 0;
     // Western difficulty for the PC release and the DC (not TRAINING); the USA Saturn forces it.
     g_bWesternDifficultyOption = ReadInt(path, "Game", "WesternDifficulty", 0) != 0;
+    // Port-added: the HiveShock live-stream bridge (game/hiveshock/HiveShock.h).
+    g_hiveShock.enabled     = ReadInt(path, "HiveShock", "Enabled", g_hiveShock.enabled) != 0;
+    g_hiveShock.allowLan    = ReadInt(path, "HiveShock", "AllowLan", g_hiveShock.allowLan) != 0;
+    g_hiveShock.port        = ReadInt(path, "HiveShock", "Port", g_hiveShock.port);
+    g_hiveShock.eventPort   = ReadInt(path, "HiveShock", "EventPort", g_hiveShock.eventPort);
+    g_hiveShock.bubbles     = ReadInt(path, "HiveShock", "Bubbles", g_hiveShock.bubbles) != 0;
+    g_hiveShock.enemySpawns = ReadInt(path, "HiveShock", "EnemySpawns", g_hiveShock.enemySpawns) != 0;
+    g_hiveShock.lethal      = ReadInt(path, "HiveShock", "LethalEffects", g_hiveShock.lethal) != 0;
+    g_hiveShock.deleteSave  = ReadInt(path, "HiveShock", "DeleteSave", g_hiveShock.deleteSave) != 0;
+    if (g_hiveShock.port <= 0 || g_hiveShock.port > 65535) g_hiveShock.port = 43000;
+    if (g_hiveShock.eventPort <= 0 || g_hiveShock.eventPort > 65535) g_hiveShock.eventPort = 43002;
+
     // Port-added: high-resolution texture replacement and the dump that feeds
     // it (system/HdTextures.h).
     HdTextures_Configure(ReadInt(path, "Textures", "HdTextures", 1) != 0,
@@ -596,7 +644,7 @@ BOOL ConfigFile_Load(void)
 }
 
 // ---------------------------------------------------------------------------
-static void SaveKeys(BOOL gameSettings, int gameMode, int regionJpn)
+static void SaveKeys(BOOL gameSettings, int gameMode, int regionJpn, BOOL hiveShock)
 {
     const char* path = ConfigFile_Find();
 
@@ -667,6 +715,21 @@ static void SaveKeys(BOOL gameSettings, int gameMode, int regionJpn)
         SetValue("Input", "PadDef", padHex, lines, &count);
     }
 
+    if (hiveShock) {
+        char hive[kHiveShockKeyCount][16];
+        snprintf(hive[0], sizeof(hive[0]), "%d", g_hiveShock.enabled ? 1 : 0);
+        snprintf(hive[1], sizeof(hive[1]), "%d", g_hiveShock.allowLan ? 1 : 0);
+        snprintf(hive[2], sizeof(hive[2]), "%d", g_hiveShock.port);
+        snprintf(hive[3], sizeof(hive[3]), "%d", g_hiveShock.eventPort);
+        snprintf(hive[4], sizeof(hive[4]), "%d", g_hiveShock.bubbles ? 1 : 0);
+        snprintf(hive[5], sizeof(hive[5]), "%d", g_hiveShock.enemySpawns ? 1 : 0);
+        snprintf(hive[6], sizeof(hive[6]), "%d", g_hiveShock.lethal ? 1 : 0);
+        snprintf(hive[7], sizeof(hive[7]), "%d", g_hiveShock.deleteSave ? 1 : 0);
+        for (int i = 0; i < kHiveShockKeyCount; ++i) {
+            SetValue(kHiveShockKeys[i].section, kHiveShockKeys[i].key, hive[i], lines, &count);
+        }
+    }
+
     f = fopen(path, "w");
     if (f == NULL) {
         dbg_printf("[CONFIG] could not write %s\n", path);
@@ -684,12 +747,17 @@ static void SaveKeys(BOOL gameSettings, int gameMode, int regionJpn)
 
 void ConfigFile_Save(void)
 {
-    SaveKeys(FALSE, 0, 0);
+    SaveKeys(FALSE, 0, 0, FALSE);
 }
 
 void ConfigFile_SaveGameSettings(int gameMode, int regionJpn)
 {
-    SaveKeys(TRUE, gameMode, regionJpn);
+    SaveKeys(TRUE, gameMode, regionJpn, TRUE);
+}
+
+void ConfigFile_SaveHiveShock(void)
+{
+    SaveKeys(FALSE, 0, 0, TRUE);
 }
 
 void ConfigFile_SetHdTextures(int enabled)

@@ -236,6 +236,40 @@ void plat_video_set_window_mode(BOOL forVideo);
 // (main.cpp's CheckSingleInstance); Linux takes a lock file.
 BOOL plat_single_instance_check(void);
 
+// ---------------------------------------------------------------------------
+// TCP sockets (port-added: the HiveShock live-stream bridge, game/hiveshock/)
+//
+// Non-blocking only: the game polls these once per frame from main_loop and
+// must never wait on the network. A socket is an int, -1 = none (a Winsock
+// SOCKET fits in 32 bits on this strictly 32-bit build). Implemented in
+// win32/net.cpp (Winsock 2) and linux/net.cpp (BSD sockets).
+// ---------------------------------------------------------------------------
+#define PLAT_SOCKET_NONE (-1)
+
+// Listen on `port`: 127.0.0.1 only, or every interface when `anyInterface`
+// (the phone app reaching the PC over the LAN). PLAT_SOCKET_NONE on failure
+// (port in use, no network stack).
+int  plat_net_listen(int port, BOOL anyInterface);
+
+// Accept one pending connection, already non-blocking. PLAT_SOCKET_NONE when
+// none is waiting.
+int  plat_net_accept(int listener);
+
+// Start connecting to `host` (a dotted IPv4 address) : `port`. The connection
+// completes in the background; poll it with plat_net_connect_poll.
+int  plat_net_connect_start(const char* host, int port);
+
+// 1 = connected, 0 = still in progress, -1 = failed (close it).
+int  plat_net_connect_poll(int sock);
+
+// > 0 bytes read, 0 = nothing available yet, -1 = closed by the peer or error.
+int  plat_net_recv(int sock, void* buffer, int size);
+
+// > 0 bytes sent, 0 = would block, -1 = error (close it).
+int  plat_net_send(int sock, const void* data, int size);
+
+void plat_net_close(int sock);
+
 // Crash diagnostics: append a symbolized trace to crash.log on a fatal signal.
 // Windows implements these in system/CrashLog.cpp; see crash.cpp here.
 void crashlog_install(void);

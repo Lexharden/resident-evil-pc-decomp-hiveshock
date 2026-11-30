@@ -39,6 +39,10 @@ void ConfigFile_Save(void);
 // included.
 void ConfigFile_SaveGameSettings(int gameMode, int regionJpn);
 
+// Write the [HiveShock] keys (OPTIONS > HIVESHOCK) along with everything
+// ConfigFile_Save() writes. ConfigFile_SaveGameSettings() writes them too.
+void ConfigFile_SaveHiveShock(void);
+
 // The [Textures] HdTextures value ConfigFile_SaveGameSettings() writes. Like
 // Mode and Region it only takes effect on the next start, so the running
 // setting (HdTextures_ReplaceEnabled) is not touched. Until this is called the

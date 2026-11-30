@@ -5,6 +5,7 @@
 #include "../system/AssetPath.h"
 #include "saturn/SaturnBattle.h"
 #include "../marni/MarniSystem.h"   // MarniHd_PumpDeferred (port-only)
+#include "hiveshock/HiveShock.h"     // port-only live-stream bridge
 
 // 0x00470750 - declared in SpriteRenderer.h; the signature must match that
 // definition exactly (see the stub-overload note on display_room_camera_bg).
@@ -39,6 +40,10 @@ int main_loop(void)
 
     // Port-only: HD pictures decoded since the last frame take their place.
     MarniHd_PumpDeferred();
+
+    // Port-only: the HiveShock bridge's network side (HiveShock.h). Never
+    // blocks; a no-op while [HiveShock] Enabled=0.
+    hiveshock_poll();
 
     // 0x00428ed1: Initialize game on first run
     if ((char)init_game_flag == 0) {
@@ -240,6 +245,8 @@ int main_loop(void)
     // background used the new one, which is the mask/background desync.
     if (shakeActive) {
         ApplyScreenShake();
+        // Port-only: a viewer-sent shake (HiveShock) is wider than +-1 px.
+        hiveshock_scale_shake();
     }
 
     if ((g_main_state_flags & MSF_FADE_ACTIVE) != 0) {

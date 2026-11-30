@@ -78,7 +78,7 @@
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>d3d11.lib;dxgi.lib;xinput.lib;winmm.lib;dxguid.lib;imm32.lib;xaudio2.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>d3d11.lib;dxgi.lib;xinput.lib;winmm.lib;dxguid.lib;imm32.lib;xaudio2.lib;ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
@@ -99,7 +99,7 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
-      <AdditionalDependencies>d3d11.lib;dxgi.lib;xinput.lib;winmm.lib;dxguid.lib;imm32.lib;xaudio2.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>d3d11.lib;dxgi.lib;xinput.lib;winmm.lib;dxguid.lib;imm32.lib;xaudio2.lib;ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -107,6 +107,7 @@
     <ClCompile Include="src\platform\win32\window_proc.cpp" />
     <ClCompile Include="src\platform\win32\platform.cpp" />
     <ClCompile Include="src\platform\win32\video.cpp" />
+    <ClCompile Include="src\platform\win32\net.cpp" />
     <ClCompile Include="src\system\ConfigFile.cpp" />
     <ClCompile Include="src\Globals.cpp" />
     <ClCompile Include="src\game\SoundApi.cpp" />
@@ -211,6 +212,9 @@
     <ClCompile Include="src\marni\MarniXInput.cpp" />
     <ClCompile Include="src\game\SoundSystem.cpp" />
     <ClCompile Include="src\game\GameOptions.cpp" />
+    <ClCompile Include="src\game\hiveshock\HiveShockBridge.cpp" />
+    <ClCompile Include="src\game\hiveshock\HiveShockBubbles.cpp" />
+    <ClCompile Include="src\game\hiveshock\HiveShockEffects.cpp" />
     <ClCompile Include="src\game\TitleMenuFont.cpp" />
     <ClCompile Include="src\game\TitleScreen.cpp" />
     <ClCompile Include="src\game\Bonus.cpp" />
