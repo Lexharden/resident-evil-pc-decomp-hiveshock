@@ -14,8 +14,9 @@
 // The network side is polled once per frame from main_loop and never blocks.
 // Commands are queued and only applied while the player is in control
 // (hiveshock_apply_frame, from game_loop); anything that arrives during a menu,
-// a cutscene, a door or a fade waits its turn. Each effect is announced in a
-// text bubble over the player (or a banner at the top of the screen).
+// a cutscene, a door or a fade waits its turn. Effects on the
+// player show no text; predefined messages, delete_save and the test show a
+// banner at the top of the screen.
 //
 // The whole bridge is OFF unless config.ini [HiveShock] Enabled=1 (or the
 // OPTIONS > HIVESHOCK page turns it on): with it off, nothing listens and the
@@ -50,6 +51,30 @@ void hiveshock_draw_frame(void);
 // main_loop, right after ApplyScreenShake: widens the shake while a
 // viewer-sent shake runs (the original's own shake is +-1 pixel).
 void hiveshock_scale_shake(void);
+
+// game_loop, after update_entities and again before the death check: puts back
+// what an invincible player lost.
+void hiveshock_guard_frame(void);
+
+// PlayerPad_Update: the raw pad word as the game should see it (inverted
+// controls, forced walk, stun).
+unsigned int hiveshock_filter_pad(unsigned int pad);
+
+// DoorSystem, before the room's enemies are snapshotted: viewer-sent enemies
+// leave with the room.
+void hiveshock_room_leave(void);
+// room_set, as it resets the enemy list ...
+void hiveshock_room_loading(void);
+// ... and after the init script, before the model loop: an ambush may add
+// enemies to a room that has none.
+void hiveshock_room_ambush(void);
+
+// update_entities, around each enemy's own update: notes which enemy hurt the
+// player, for the executioner scoreboard.
+void hiveshock_enemy_before(void);
+void hiveshock_enemy_after(int slot);
+// OPTIONS > HIVESHOCK > RESET SCORE.
+void hiveshock_score_reset(void);
 
 // For the OPTIONS page.
 enum {

@@ -13,6 +13,7 @@
 //
 // All original addresses from Ghidra.
 // ============================================================================
+#include "../hiveshock/HiveShock.h"
 #include "EntityCommon.h"
 #include "../../Globals.h"
 #include "../saturn/SaturnTyrant.h"     // saturn_capsule_collision
@@ -1646,9 +1647,13 @@ void update_entities(void)
         if ((ENTITY->status_flags & 0x01) != 0) {
             // 0x0048f12b: Call per-type update function from dispatch table
             void* updateFunc = enemies_update_functions_tbl[ENTITY->id];
+            // Port-only: which enemy hurt the player (hiveshock/HiveShock.h).
+            const int hsSlot = (int)(ENTITY - g_EnemiesList);
+            hiveshock_enemy_before();
             if (updateFunc != NULL) {
                 ((void(*)())updateFunc)();
             }
+            hiveshock_enemy_after(hsSlot);
 
             // 0x0048f131-0x0048f197: the mirror pass. Bit 0 of g_main_state_flags
             // is set only by SCD opcode 0x0F, i.e. only by a room with a mirror

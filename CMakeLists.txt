@@ -97,6 +97,9 @@ set(RE1_SOURCES
     src/game/hiveshock/HiveShockBridge.cpp
     src/game/hiveshock/HiveShockBubbles.cpp
     src/game/hiveshock/HiveShockEffects.cpp
+    src/game/hiveshock/HiveShockPlayer.cpp
+    src/game/hiveshock/HiveShockScore.cpp
+    src/game/hiveshock/HiveShockSpawn.cpp
     src/game/TitleMenuFont.cpp
     src/game/TitleScreen.cpp
     src/game/TmdAnimation.cpp

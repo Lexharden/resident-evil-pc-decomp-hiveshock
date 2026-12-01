@@ -1,4 +1,5 @@
 // RoomInit.cpp - Room initialization (decompiled from Ghidra)
+#include "hiveshock/HiveShock.h"
 #include "../Globals.h"
 #include "../marni/MarniSystem.h"
 #include "../marni/PSXTexture.h"
@@ -609,6 +610,7 @@ void room_set(void)
     // 0x00477bc8: Reset enemy count and model state
     i = 0;
     g_enemy_count = 0;
+    hiveshock_room_loading();       // port-only (hiveshock/HiveShock.h)
     g_omodelCount = 0;
     g_LastEnemyModelId = 0xff;
     g_TextureBankID = 0x06;
@@ -650,6 +652,10 @@ void room_set(void)
     // Sega Saturn: the room init frees the Tick animator's slots (GAME2
     // 0x0603D36C -> 0x060705A8).
     if (g_bSaturnMode) saturn_tick_room_reset();
+
+    // Port-only: a viewer ambush may add enemies to an empty room, to be
+    // loaded by the loop below like any other.
+    hiveshock_room_ambush();
 
     // 0x00477ca0: Reset enemy model cache and set up entity loop
     g_LastEnemyModelId = 0xff;

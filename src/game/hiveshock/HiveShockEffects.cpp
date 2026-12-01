@@ -79,14 +79,9 @@ static const char* hs_character_name(void)
     return (g_playerEntity.id & 1) ? "JILL" : "CHRIS";
 }
 
-static void hs_say(const HsCommand* cmd, const char* text, unsigned char colour)
-{
-    hs_bubble_add(HS_ANCHOR_PLAYER, cmd->user, text, colour, HS_BUBBLE_FRAMES);
-}
-
 static void hs_banner(const HsCommand* cmd, const char* text, unsigned char colour, int frames)
 {
-    hs_bubble_add(HS_ANCHOR_BANNER, cmd->user, text, colour, frames);
+    hs_bubble_add(cmd->user, text, colour, frames);
 }
 
 // The player can take an effect: in control, no menu, message, door, fade,
@@ -107,13 +102,34 @@ static int hs_player_ready(void)
     return 1;
 }
 
-// The hit the spiders' spit applies (EffectSystem.cpp): health, the hit
-// reaction, and the death animation when it drops below zero.
+// The game's plain death, field for field what player_state_01_control writes
+// when it finds health below zero (0x00495180): scream, collapse, blood pool,
+// death screen (player_state_03). No hit reaction first, and an attack
+// direction left over from an earlier hit does not turn the body around.
+static void hs_die(void)
+{
+    PlayerEntity* p = &g_playerEntity;
+    hs_player_reset();              // invincibility must not undo it
+    p->health = -1;
+    p->attackDirection = 0;
+    p->animationId = 3;
+    p->animFrameId = 0;
+    p->action_state = 0;
+    p->action_behavior = 200;
+    p->isBeingAttackedFlag = 1;
+}
+
+// The hit the spiders' spit applies (EffectSystem.cpp): health and the hit
+// reaction; a killing hit is the plain death.
 static void hs_hurt(int amount, int allowDeath)
 {
     PlayerEntity* p = &g_playerEntity;
     int health = (int)p->health - amount;
     if (!allowDeath && health < 1) health = 1;
+    if (health < 0) {
+        hs_die();
+        return;
+    }
     p->health = (short)health;
 
     p->isBeingAttackedFlag = 1;
@@ -121,12 +137,6 @@ static void hs_hurt(int amount, int allowDeath)
     p->animFrameId = 0;
     p->action_behavior = 100;
     p->action_state = 0;
-    if (p->health < 0) {
-        p->animationId = 3;
-        p->animFrameId = 0;
-        p->action_behavior = 0;
-        p->action_state = 0;
-    }
 }
 
 // Every savedat<N>.dat is renamed to savedat<N>.dat.bak, so the streamer can
@@ -159,7 +169,7 @@ static int hs_apply(const HsCommand* cmd)
     const int maxHealth = p->maxHealth != 0 ? (int)p->maxHealth : 140;
 
     if (strcmp(a, "test") == 0) {
-        hs_say(cmd, "HIVESHOCK IS CONNECTED", HS_COL_GREEN);
+        hs_banner(cmd, "HIVESHOCK IS CONNECTED", HS_COL_GREEN, HS_BUBBLE_FRAMES);
         return 1;
     }
 
@@ -167,37 +177,32 @@ static int hs_apply(const HsCommand* cmd)
     if (strcmp(a, "heal") == 0) {
         const int amount = hs_value(cmd, 40, 1, 999);
         p->health = (short)hs_clamp((int)p->health + amount, 0, maxHealth);
-        snprintf(text, sizeof(text), "HEAL +%d", amount);
-        hs_say(cmd, text, HS_COL_GREEN);
         return 1;
     }
     if (strcmp(a, "heal_full") == 0) {
         p->health = (short)maxHealth;
         p->healthStatusFlags &= (unsigned char)~0x42;
-        hs_say(cmd, "FULL HEAL", HS_COL_GREEN);
         return 1;
     }
     if (strcmp(a, "damage") == 0) {
         const int amount = hs_value(cmd, 20, 1, 999);
+        if (hs_player_invincible()) return 1;
+        hs_score_hit(cmd->user, "");
         hs_hurt(amount, g_hiveShock.lethal);
-        snprintf(text, sizeof(text), "DAMAGE -%d", amount);
-        hs_say(cmd, text, HS_COL_RED);
         return 1;
     }
     if (strcmp(a, "danger") == 0) {
         // Down to a sixth of the maximum: deep in the ECG's red.
         const int target = maxHealth / 6;
         if (p->health > target) p->health = (short)(target > 0 ? target : 1);
-        hs_say(cmd, "DANGER!", HS_COL_RED);
         return 1;
     }
     if (strcmp(a, "kill") == 0) {
         if (!g_hiveShock.lethal) {
-            hs_say(cmd, "KILL BLOCKED", HS_COL_GREY);
             return 1;
         }
-        hs_hurt((int)p->health + 1, 1);
-        hs_say(cmd, "INSTANT DEATH", HS_COL_RED);
+        hs_score_hit(cmd->user, "");
+        hs_die();
         return 1;
     }
 
@@ -205,24 +210,21 @@ static int hs_apply(const HsCommand* cmd)
     if (strcmp(a, "poison") == 0) {
         p->healthStatusFlags |= 0x02;
         p->pad_174 = 0x96;                  // the Adder's 150-frame timer
-        hs_say(cmd, "POISONED!", HS_COL_RED);
         return 1;
     }
     if (strcmp(a, "poison_lethal") == 0) {
         if (!g_hiveShock.lethal) {
             p->healthStatusFlags |= 0x02;
             p->pad_174 = 0x96;
-            hs_say(cmd, "POISONED!", HS_COL_RED);
             return 1;
         }
         p->healthStatusFlags |= 0x40;
+        hs_score_poisoned(cmd->user);
         p->pad_174 = 7;
-        hs_say(cmd, "DEADLY POISON! FIND A DOOR", HS_COL_RED);
         return 1;
     }
     if (strcmp(a, "cure") == 0) {
         p->healthStatusFlags &= (unsigned char)~0x42;
-        hs_say(cmd, "POISON CURED", HS_COL_GREEN);
         return 1;
     }
 
@@ -235,7 +237,6 @@ static int hs_apply(const HsCommand* cmd)
         }
         s_shakeFrames += seconds * HS_FRAMES_PER_SECOND;
         if (s_shakeFrames > 60 * HS_FRAMES_PER_SECOND) s_shakeFrames = 60 * HS_FRAMES_PER_SECOND;
-        hs_say(cmd, "EARTHQUAKE!", HS_COL_YELLOW);
         return 1;
     }
     if (strcmp(a, "message") == 0) {
@@ -245,18 +246,48 @@ static int hs_apply(const HsCommand* cmd)
         return 1;
     }
 
+    // --- viewer-sent enemies ---------------------------------------------------
+    {
+        static const struct { const char* action; int kind; int elite; } kSpawns[] = {
+            { "spawn_zombie", HS_KIND_ZOMBIE, 0 }, { "spawn_zombie_tank", HS_KIND_ZOMBIE, 1 },
+            { "spawn_dog", HS_KIND_DOG, 0 },       { "spawn_dog_elite", HS_KIND_DOG, 1 },
+            { "spawn_hunter", HS_KIND_HUNTER, 0 }, { "spawn_hunter_elite", HS_KIND_HUNTER, 1 },
+            { "spawn_spider", HS_KIND_SPIDER, 0 }, { "spawn_crow", HS_KIND_CROW, 0 },
+            { "spawn_wasp", HS_KIND_WASP, 0 },     { "spawn_chimera", HS_KIND_CHIMERA, 0 },
+            { "spawn_giant_spider", HS_KIND_BLACK_TIGER, 0 },
+            { "spawn_tyrant", HS_KIND_TYRANT, 0 },
+        };
+        for (unsigned int i = 0; i < sizeof(kSpawns) / sizeof(kSpawns[0]); i++) {
+            if (strcmp(a, kSpawns[i].action) != 0) continue;
+            if (!g_hiveShock.enemySpawns) return 1;
+            int count = cmd->count > 0 ? cmd->count : (cmd->hasValue ? cmd->value : 1);
+            count = hs_clamp(count, 1, 5);
+            // Kept queued while the waiting list is full.
+            return hs_spawn_request(kSpawns[i].kind, kSpawns[i].elite, cmd->user,
+                                    count) > 0;
+        }
+    }
+    if (strcmp(a, "show_score") == 0) {
+        hs_score_show();
+        return 1;
+    }
+    if (strcmp(a, "clear_enemies") == 0) {
+        hs_spawn_clear();
+        return 1;
+    }
+
     // --- meta ----------------------------------------------------------------
     if (strcmp(a, "restart") == 0) {
         // F9's soft reset: game_loop chains the title on its next frame.
         // Whatever was not saved is lost - that is the point.
         hs_bubbles_clear();
+        hs_player_reset();
         hs_event_send("{\"event\":\"game_restart\"}");
         g_resetGameFlag = 1;
         return 1;
     }
     if (strcmp(a, "delete_save") == 0) {
         if (!g_hiveShock.deleteSave) {
-            hs_say(cmd, "DELETE SAVE BLOCKED", HS_COL_GREY);
             return 1;
         }
         const int count = hs_delete_saves();
@@ -265,6 +296,9 @@ static int hs_apply(const HsCommand* cmd)
         if (count > 0) hs_event_send("{\"event\":\"save_deleted\"}");
         return 1;
     }
+
+    const int handled = hs_player_effect(cmd);
+    if (handled >= 0) return handled;
 
     dbg_printf("[HIVESHOCK] unknown effect '%s'\n", a);
     return 1;
@@ -281,9 +315,13 @@ static void hs_report_state(void)
     if (g_playerEntity.health < 0) {
         if (!s_deathReported) {
             s_deathReported = 1;
-            char json[96];
+            const char* with = "";
+            const char* killer = hs_score_death(&with);
+            char json[200];
             snprintf(json, sizeof(json),
-                     "{\"event\":\"player_death\",\"character\":\"%s\"}", hs_character_name());
+                     "{\"event\":\"player_death\",\"character\":\"%s\","
+                     "\"killer\":\"%s\",\"with\":\"%s\"}",
+                     hs_character_name(), killer, with);
             hs_event_send(json);
         }
     } else {
@@ -317,14 +355,23 @@ void hiveshock_apply_frame(void)
 {
     if (!g_hiveShock.enabled) return;
 
+    hs_score_frame();
     hs_report_state();
     hs_update_shake();
+    if ((g_main_state_flags2 & MSF2_ATTRACT_DEMO) != 0) return;
+    // A death ends every timed effect.
+    if (g_playerEntity.health < 0) hs_player_reset();
+    hs_player_update();
+    // Ambushers must be in place before their first update, ready or not.
+    hs_spawn_place_ambushers();
+    const int ready = hs_player_ready();
+    hs_spawn_update(ready);
 
     if (s_applyCooldown > 0) {
         s_applyCooldown--;
         return;
     }
-    if (!hs_player_ready()) return;
+    if (!ready) return;
 
     HsCommand cmd;
     if (!hs_queue_peek(&cmd)) return;
@@ -338,7 +385,15 @@ void hiveshock_draw_frame(void)
 {
     if (!g_hiveShock.enabled) return;
     if ((g_main_state_flags2 & MSF2_ATTRACT_DEMO) != 0) return;
+    hs_player_draw();
+    hs_spawn_draw();
     hs_bubbles_draw();
+}
+
+void hiveshock_guard_frame(void)
+{
+    if (!g_hiveShock.enabled) return;
+    hs_player_guard();
 }
 
 void hiveshock_scale_shake(void)

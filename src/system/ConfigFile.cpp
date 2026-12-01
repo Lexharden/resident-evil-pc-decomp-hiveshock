@@ -471,7 +471,7 @@ void ConfigFile_EnsureExists(void)
         "AllowLan=0\n"
         "Port=43000\n"
         "EventPort=43002\n"
-        "; 1 = show who sent each effect in a bubble over the player.\n"
+        "; 1 = show viewer text on screen (banners with the sender's name).\n"
         "Bubbles=1\n"
         "; 1 = viewers may send enemies.\n"
         "EnemySpawns=1\n"

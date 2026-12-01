@@ -1,6 +1,7 @@
 // InputSystem.cpp - Game input handling
 // JoyToPSX (0x00404c90), ReadPadBoth (0x00497ba0), PlayerPad_Update (0x0044e000)
 // InputUpdate (0x00497c00)
+#include "hiveshock/HiveShock.h"
 #include "../Globals.h"
 #include "../platform/platform.h"
 #include "../marni/MarniInput.h"
@@ -275,7 +276,8 @@ DWORD PlayerPad_Update(void)
 
 	// Part 3: Read new input into the raw held variable (0x00bf0a04)
 	if ((g_main_state_flags2 & MSF2_ATTRACT_DEMO) == 0) {
-		newHeldRaw = ReadPadBoth();
+		// Port-only: viewer control effects (hiveshock/HiveShock.h).
+		newHeldRaw = hiveshock_filter_pad(ReadPadBoth());
 		g_RawPadHeld = newHeldRaw;
 	} else {
 		if (((g_message_flags & 0x0200) == 0) || (g_DemoTimerCur == 0)) {

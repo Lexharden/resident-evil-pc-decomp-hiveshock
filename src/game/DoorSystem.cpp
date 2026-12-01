@@ -37,6 +37,7 @@
 // room_transition_load from the door record (door direction = record+0x08,
 // door type = record+0x0A, etc.).
 // ============================================================================
+#include "hiveshock/HiveShock.h"
 #include "../Globals.h"
 #include "../DebugPrint.h"
 #include "../system/AssetPath.h"
@@ -1346,6 +1347,10 @@ static void FUN_00442180(void) { }
 // ============================================================================
 static void BuildEnemySnap(void)
 {
+    // Port-only: viewer-sent enemies are gone before anything is snapshotted
+    // (the walk below assumes the first g_enemy_count slots).
+    hiveshock_room_leave();
+
     const unsigned char* record = (const unsigned char*)g_pendingDoorRecord;
 
     // Age every snapshot when the destination is a different room than the one

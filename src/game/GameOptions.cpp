@@ -1144,6 +1144,7 @@ static void page_game(unsigned int nav)
 // are written to config.ini [HiveShock] when the page is left.
 // ---------------------------------------------------------------------------
 static int s_hsTestFrames = 0;      // "TEST SENT" note under the rows
+static int s_hsScoreCleared = 0;    // frames left on the "SCORE CLEARED" note
 
 static void page_hiveshock(unsigned int nav)
 {
@@ -1165,7 +1166,7 @@ static void page_hiveshock(unsigned int nav)
 
     r = opt_row("ALLOW LAN", "HIVESHOCK ON A PHONE OR OTHER PC");
     opt_row_value(r, g_hiveShock.allowLan ? "ON" : "OFF", 1);
-    r = opt_row("BUBBLES", "SHOW WHO SENT EACH EFFECT");
+    r = opt_row("BUBBLES", "SHOW VIEWER TEXT ON SCREEN");
     opt_row_value(r, g_hiveShock.bubbles ? "ON" : "OFF", 1);
     r = opt_row("ENEMY SPAWNS", "VIEWERS MAY SEND ENEMIES");
     opt_row_value(r, g_hiveShock.enemySpawns ? "ON" : "OFF", 1);
@@ -1173,9 +1174,10 @@ static void page_hiveshock(unsigned int nav)
     opt_row_value(r, g_hiveShock.lethal ? "ON" : "OFF", 1);
     r = opt_row("DELETE SAVE", "VIEWERS MAY DELETE SAVES (.BAK KEPT)");
     opt_row_value(r, g_hiveShock.deleteSave ? "ON" : "OFF", 1);
-    r = opt_row("SEND TEST", g_hiveShock.enabled ? "A TEST BUBBLE, SHOWN WHEN YOU PLAY"
+    r = opt_row("SEND TEST", g_hiveShock.enabled ? "A TEST BANNER, SHOWN WHEN YOU PLAY"
                                                  : "TURN HIVESHOCK ON FIRST");
     r->enabled = g_hiveShock.enabled;
+    opt_row("RESET SCORE", "CLEARS THE EXECUTIONER SCOREBOARD");
     opt_row("BACK", NULL);
 
     int* cursor = &s_cursor[PAGE_HIVESHOCK];
@@ -1202,12 +1204,20 @@ static void page_hiveshock(unsigned int nav)
             }
             break;
         case 8:
+            if (nav & NAV_CONFIRM) {
+                hiveshock_score_reset();
+                s_hsScoreCleared = 90;
+                opt_sfx(SFX_TITLE_TYPE02);
+            }
+            break;
+        case 9:
             if (nav & NAV_CONFIRM) leave = 1;
             break;
         }
     }
     if (leave) {
         ConfigFile_SaveHiveShock();
+        s_hsScoreCleared = 0;
         s_hsTestFrames = 0;
         opt_goto(PAGE_ROOT);
         return;
@@ -1215,7 +1225,10 @@ static void page_hiveshock(unsigned int nav)
 
     opt_draw_frame("OPTIONS - HIVESHOCK");
     opt_draw_rows(*cursor, 288);
-    if (s_hsTestFrames > 0) {
+    if (s_hsScoreCleared > 0) {
+        s_hsScoreCleared--;
+        opt_text(OPT_ROW_X, OPT_HELP_Y - 14, COL_GOOD, "SCORE CLEARED");
+    } else if (s_hsTestFrames > 0) {
         s_hsTestFrames--;
         opt_text(OPT_ROW_X, OPT_HELP_Y - 14, COL_GOOD, "TEST SENT");
     } else if (hiveshock_pending_count() > 0) {

@@ -525,6 +525,8 @@ static void hs_update_events(DWORD now)
 // ---------------------------------------------------------------------------
 void hiveshock_poll(void)
 {
+    hs_player_idle_tick();
+
     if (!s_clientsInit) {
         for (int i = 0; i < HS_MAX_CLIENTS; i++) {
             s_clients[i].sock = PLAT_SOCKET_NONE;

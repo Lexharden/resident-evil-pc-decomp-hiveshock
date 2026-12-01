@@ -215,6 +215,9 @@
     <ClCompile Include="src\game\hiveshock\HiveShockBridge.cpp" />
     <ClCompile Include="src\game\hiveshock\HiveShockBubbles.cpp" />
     <ClCompile Include="src\game\hiveshock\HiveShockEffects.cpp" />
+    <ClCompile Include="src\game\hiveshock\HiveShockPlayer.cpp" />
+    <ClCompile Include="src\game\hiveshock\HiveShockScore.cpp" />
+    <ClCompile Include="src\game\hiveshock\HiveShockSpawn.cpp" />
     <ClCompile Include="src\game\TitleMenuFont.cpp" />
     <ClCompile Include="src\game\TitleScreen.cpp" />
     <ClCompile Include="src\game\Bonus.cpp" />

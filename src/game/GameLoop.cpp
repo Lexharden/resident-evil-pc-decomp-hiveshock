@@ -310,6 +310,7 @@ LAB_00480e89:
                 if (g_debugMenuOpen == 0) {
                     update_entities();
                 }
+                hiveshock_guard_frame();    // port-only (HiveShock.h)
 
                 if (((g_playerEntity.zoneFlags & 0x20) != 0) ||
                     ((g_message_flags & 0x100) == 0))
@@ -376,7 +377,7 @@ LAB_00480e89:
                     update_2d_effects();
                     DrawRoomSpr();
 
-                    // Port-only: who sent what, over the player (HiveShock.h).
+                    // Port-only: the viewer banners (HiveShock.h).
                     hiveshock_draw_frame();
                 }
 
@@ -390,6 +391,8 @@ LAB_00480e89:
                         DebugSaveMenu();
                     }
                 }
+
+                hiveshock_guard_frame();    // port-only (HiveShock.h)
 
                 // 0x00480f90-0x00480fae: Check player death
                 if (((g_main_state_flags2 & MSF2_ATTRACT_DEMO) == 0) &&

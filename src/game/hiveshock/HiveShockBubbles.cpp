@@ -1,12 +1,9 @@
-// HiveShockBubbles.cpp - the text bubbles that say who sent an effect.
+// HiveShockBubbles.cpp - the text boxes that say who sent something.
 // Port-added, no original address.
 //
-// A bubble is the viewer's name (yellow) over the effect (in the effect's
-// colour), on a dark translucent box. Player bubbles float over the player's
-// head and stack upward, newest lowest; banners sit at the top of the screen.
-// The head is projected with the effect system's own pipe (the room camera in
-// the fixed-point matrix, then ProjectEffectSprite), the same way the blood
-// and spark billboards find the screen.
+// Dark translucent boxes: banners at the top of the screen (name over text) and
+// the name label over each viewer-sent enemy (HiveShockSpawn.cpp). The
+// player's own effects deliberately show no text.
 #include "HiveShockInternal.h"
 
 #include "../../Globals.h"
@@ -14,21 +11,15 @@
 #include <cstdio>
 #include <cstring>
 
-extern void SetGlobalScaledRotationMatrix(MATRIX* m);    // GteMatrix.cpp 0x0040a9e0
-extern void GetMatrixTranslation(MATRIX* m);             // GteMatrix.cpp 0x0040a9c0
-extern int  ProjectEffectSprite(SVECTOR* world, int* outxy);   // GteMatrix.cpp 0x0040aa50
-
 #define HS_MAX_BUBBLES      8
 #define HS_MAX_SHOWN        3       // per anchor
 #define HS_TEXT_LEN         40
-#define HS_HEAD_HEIGHT      2000    // world units above the player's origin (y is up-negative)
 #define HS_LINE_PITCH       10
 #define HS_PAD              4
 #define HS_BOX_DEPTH        20      // draw_rect blend: depth 820, after the 3D pass, behind the 4xx text
 
 struct HsBubble {
     int           active;
-    int           anchor;
     int           frames;
     unsigned char colour;
     char          user[HS_USER_LEN];
@@ -39,8 +30,7 @@ struct HsBubble {
 static HsBubble     s_bubbles[HS_MAX_BUBBLES];
 static unsigned int s_serial = 0;
 
-void hs_bubble_add(int anchor, const char* user, const char* text, unsigned char colour,
-                   int frames)
+void hs_bubble_add(const char* user, const char* text, unsigned char colour, int frames)
 {
     if (!g_hiveShock.bubbles) return;
 
@@ -57,7 +47,6 @@ void hs_bubble_add(int anchor, const char* user, const char* text, unsigned char
     }
 
     slot->active = 1;
-    slot->anchor = anchor;
     slot->frames = frames;
     slot->colour = colour;
     snprintf(slot->user, sizeof(slot->user), "%s", user != NULL ? user : "");
@@ -70,36 +59,6 @@ void hs_bubbles_clear(void)
     for (int i = 0; i < HS_MAX_BUBBLES; i++) s_bubbles[i].active = 0;
 }
 
-// World point -> 320x240 screen. 0 when it is behind the camera.
-static int hs_project(int x, int y, int z, int* sx, int* sy)
-{
-    // The pipe is shared with the effect system and the Tyrant's trail, which
-    // both load it before use; it is put back all the same.
-    int savedM[9];
-    int savedT[3];
-    memcpy(savedM, g_fixedPointPipeMatrix, sizeof(savedM));
-    memcpy(savedT, g_fixedPointPipeTranslation, sizeof(savedT));
-
-    GetMatrixTranslation(&g_RoomCameraData);
-    SetGlobalScaledRotationMatrix(&g_RoomCameraData);
-
-    SVECTOR v;
-    v.x = (short)x;
-    v.y = (short)y;
-    v.z = (short)z;
-    v.pad = 0;
-    int xy = 0;
-    const int depth = ProjectEffectSprite(&v, &xy);
-
-    memcpy(g_fixedPointPipeMatrix, savedM, sizeof(savedM));
-    memcpy(g_fixedPointPipeTranslation, savedT, sizeof(savedT));
-
-    if (depth <= 0) return 0;
-    *sx = (short)(xy & 0xFFFF);
-    *sy = (short)((unsigned int)xy >> 16);
-    return 1;
-}
-
 static void hs_box(int x, int y, int w, int h)
 {
     RectDrawDesc d;
@@ -107,11 +66,25 @@ static void hs_box(int x, int y, int w, int h)
     d.y = (short)(y - g_ScreenOffsetY);
     d.w = (short)w;
     d.h = (short)h;
-    d.textureId = 0x70000000;       // variant 3: semi-transparent black
+    d.textureId = 0x60000000;       // variant 3: semi-transparent black
     d.r = 0;
     d.g = 150;                      // -> alpha 150
     d.b = 0;
     draw_rect(&d, HS_BOX_DEPTH, 1);
+}
+
+void hs_screen_dim(int alpha)
+{
+    RectDrawDesc d;
+    d.x = (short)(0 - g_ScreenOffsetX);
+    d.y = (short)(0 - g_ScreenOffsetY);
+    d.w = 320;
+    d.h = 240;
+    d.textureId = 0x60000000;       // variant 3: semi-transparent black
+    d.r = 0;
+    d.g = (unsigned char)alpha;
+    d.b = 0;
+    draw_rect(&d, HS_BOX_DEPTH + 1, 1);     // behind the banners' boxes
 }
 
 static void hs_print(int x, int y, unsigned char colour, const char* text)
@@ -134,7 +107,7 @@ static int hs_bubble_height(const HsBubble* b)
 }
 
 // Draws `b` with its top-left at (x, y), clamped to the screen.
-static void hs_bubble_draw_at(const HsBubble* b, int x, int y, int tailX)
+static void hs_bubble_draw_at(const HsBubble* b, int x, int y)
 {
     const int w = hs_bubble_width(b);
     const int h = hs_bubble_height(b);
@@ -142,10 +115,6 @@ static void hs_bubble_draw_at(const HsBubble* b, int x, int y, int tailX)
     y = y < 2 ? 2 : (y > 238 - h ? 238 - h : y);
 
     hs_box(x, y, w, h);
-    if (tailX >= 0) {
-        const int tx = tailX < x + 4 ? x + 4 : (tailX > x + w - 8 ? x + w - 8 : tailX);
-        hs_box(tx, y + h, 4, 3);
-    }
 
     int ty = y + HS_PAD;
     if (b->user[0] != '\0') {
@@ -155,14 +124,14 @@ static void hs_bubble_draw_at(const HsBubble* b, int x, int y, int tailX)
     hs_print(x + HS_PAD, ty, b->colour, b->text);
 }
 
-// The newest `HS_MAX_SHOWN` bubbles of one anchor, newest first.
-static int hs_collect(int anchor, const HsBubble** out)
+// The newest `HS_MAX_SHOWN` boxes, newest first.
+static int hs_collect(const HsBubble** out)
 {
     const HsBubble* all[HS_MAX_BUBBLES];
     int n = 0;
     for (int i = 0; i < HS_MAX_BUBBLES; i++) {
         const HsBubble* b = &s_bubbles[i];
-        if (b->active && b->anchor == anchor) all[n++] = b;
+        if (b->active) all[n++] = b;
     }
     // Newest first (a handful of entries: insertion sort).
     for (int i = 1; i < n; i++) {
@@ -195,35 +164,28 @@ void hs_bubbles_draw(void)
 
     const HsBubble* list[HS_MAX_SHOWN];
 
-    // Banners: top centre, stacked downward, newest on top.
-    int n = hs_collect(HS_ANCHOR_BANNER, list);
+    // Top centre, stacked downward, newest on top.
+    const int n = hs_collect(list);
     int y = 8;
     for (int i = 0; i < n; i++) {
         const int w = hs_bubble_width(list[i]);
-        hs_bubble_draw_at(list[i], 160 - w / 2, y, -1);
+        hs_bubble_draw_at(list[i], 160 - w / 2, y);
         y += hs_bubble_height(list[i]) + 4;
     }
+}
 
-    // Player bubbles: over the head, stacked upward, newest lowest. Without a
-    // projection (head behind the camera) they join the banners' column.
-    n = hs_collect(HS_ANCHOR_PLAYER, list);
-    if (n == 0) return;
+void hs_label_draw(int x, int bottom, const char* user, unsigned char colour)
+{
+    const int w = (int)strlen(user) * 8 + 2 * HS_PAD;
+    const int h = 8 + 2 * HS_PAD - 1;
+    int left = x - w / 2;
+    int top = bottom - h - 3;
+    left = left < 2 ? 2 : (left > 318 - w ? 318 - w : left);
+    top = top < 2 ? 2 : (top > 235 - h ? 235 - h : top);
 
-    int sx = 0, sy = 0;
-    const int* t = g_playerEntity.scaMatrixData.localMatrix.t;
-    if (hs_project(t[0], t[1] - HS_HEAD_HEIGHT, t[2], &sx, &sy)) {
-        int bottom = sy - 6;
-        for (int i = 0; i < n; i++) {
-            const int w = hs_bubble_width(list[i]);
-            const int h = hs_bubble_height(list[i]);
-            hs_bubble_draw_at(list[i], sx - w / 2, bottom - h, i == 0 ? sx : -1);
-            bottom -= h + 4;
-        }
-    } else {
-        for (int i = 0; i < n; i++) {
-            const int w = hs_bubble_width(list[i]);
-            hs_bubble_draw_at(list[i], 160 - w / 2, y, -1);
-            y += hs_bubble_height(list[i]) + 4;
-        }
-    }
+    hs_box(left, top, w, h);
+    int tail = x - 2;
+    tail = tail < left + 2 ? left + 2 : (tail > left + w - 6 ? left + w - 6 : tail);
+    hs_box(tail, top + h, 4, 3);
+    hs_print(left + HS_PAD, top + HS_PAD, colour, user);
 }
