@@ -25,7 +25,7 @@
 
 #define HS_FRAMES_PER_SECOND  30
 #define HS_BUBBLE_FRAMES      (3 * HS_FRAMES_PER_SECOND)
-#define HS_APPLY_GAP_FRAMES   12      // breathing room between two effects
+#define HS_APPLY_GAP_FRAMES   0       // breathing room between two effects
 #define HS_SHAKE_AMPLITUDE    3       // x the original's +-1 pixel
 #define HS_SAVE_SLOTS         16      // TitleScreen.cpp check_save_files_exist
 

@@ -44,8 +44,10 @@ extern int  ProjectEffectSprite(SVECTOR* world, int* outxy);   // 0x0040aa50
 #define HS_SPAWN_HIT_MEM    256
 #define HS_MAX_JOINTS       40
 #define HS_JOINT_BYTES      (0x7c + 0x2d * 4)
-#define HS_ROOM_GRACE       45          // frames before anything appears in a new room
-#define HS_SPAWN_GAP        20
+#define HS_ROOM_GRACE       1           // frames before anything appears in a new room
+#define HS_SPAWN_GAP        0
+#define HS_STABLE_FRAMES    8           // the player's height unchanged this long
+#define HS_RETRY_FRAMES     30          // after a placement that failed
 #define HS_KILL_FRAMES      60          // health < 0 this long = killed for good
 
 struct HsKind {
@@ -98,6 +100,11 @@ static HsSpawn   s_spawns[HS_MAX_SPAWNS];
 static unsigned int s_spawnMem[HS_MAX_SPAWNS][HS_SPAWN_MEM / 4];
 static unsigned int s_spawnHit[HS_MAX_SPAWNS][HS_SPAWN_HIT_MEM / 4];
 static int s_cooldown = HS_ROOM_GRACE;
+// There is no floor-height map: a newcomer takes the player's height. On stairs
+// that height changes every step and the newcomer would float or sink, so an
+// in-room spawn waits until the player has been on one level for a moment.
+static int s_lastPlayerY = 0;
+static int s_stableFrames = 0;
 
 // ---------------------------------------------------------------------------
 // Waiting list
@@ -162,8 +169,16 @@ static const Entity* hs_find_donor(int kind)
 // ---------------------------------------------------------------------------
 // Placement
 // ---------------------------------------------------------------------------
+// Rooms with no NPCs carry a one-zone placeholder grid that does not cover the
+// room (ROOM2030: one zone of 6300 x 6300 at the corner). The grid only means
+// something when it holds the player; otherwise the collision query alone
+// decides, as it does for the player's own walking.
+static int s_zonesMeaningful = 1;
+static int s_whyZone, s_whyLineZone, s_whyBlocked, s_whyEnemy, s_whyBounds;
+
 static int hs_in_walk_zone(int px, int pz)
 {
+    if (!s_zonesMeaningful) return 1;
     if (g_RdtPointer == NULL || g_RdtPointer->walk_zones == NULL) return 1;
     const unsigned char* table = (const unsigned char*)g_RdtPointer->walk_zones;
     const unsigned char count = table[0];
@@ -177,53 +192,78 @@ static int hs_in_walk_zone(int px, int pz)
     return 0;
 }
 
-static int hs_point_blocked(int px, int pz)
+// The boundary query (0x0047da50) takes the point as `position` (a VECTOR of
+// ints) and a small SVECTOR delta as `offset`, whose bytes it reads as shorts:
+// x at +0 and z at +4. Passing the point as a VECTOR `offset` reads its y
+// field as z, so every query lands on z = 0 and a whole room reads as wall.
+static int hs_collides(int px, int pz)
 {
-    static const int off[5][2] = { {0,0}, {400,0}, {-400,0}, {0,400}, {0,-400} };
-    VECTOR origin = { 0, 0, 0, 0 };
-    for (int i = 0; i < 5; i++) {
-        VECTOR point = { px + off[i][0], 0, pz + off[i][1], 0 };
-        if (room_collision_check_0047da50(&origin, &point) == 1) return 1;
-    }
-    return 0;
+    VECTOR position = { px, 0, pz, 0 };
+    SVECTOR none = { 0, 0, 0, 0 };
+    return room_collision_check_0047da50(&position, (VECTOR*)&none) == 1;
 }
 
-// A free spot near the player with a walkable straight line to it, so nothing
-// appears behind a wall. Farther rings first: the newcomer needs room to be
-// seen coming.
-static int hs_find_spot(int ignoreSlot, int* outX, int* outZ)
+// radius 0 = the point alone, else it and the four points `radius` away.
+static int hs_point_blocked(int px, int pz, int radius)
+{
+    if (hs_collides(px, pz)) return 1;
+    if (radius <= 0) return 0;
+    return hs_collides(px + radius, pz) || hs_collides(px - radius, pz) ||
+           hs_collides(px, pz + radius) || hs_collides(px, pz - radius);
+}
+
+// One placement attempt: rings of distances, a walkable straight line sampled
+// `steps` times, `radius` of clearance around each sample.
+struct HsSpotTier {
+    int dist[6];
+    int distCount;
+    int stepLen;        // the line to the spot is sampled every stepLen units
+    int radius;
+};
+
+// Strict first: far enough to be seen coming. A narrow corridor or a small
+// room has no such spot, so the later tiers close in instead of giving up.
+static const HsSpotTier kSpotTiers[] = {
+    { { 6500, 5800, 5100, 4400, 3800, 3200 }, 6, 500, 400 },
+    { { 3200, 2800, 2400, 2000, 0, 0 },       4, 400, 200 },
+    { { 2000, 1700, 1400,    0, 0, 0 },       3, 350,   0 },     // small rooms; never closer
+};
+
+static int hs_try_spot(const HsSpotTier* tier, int ignoreSlot, int* outX, int* outZ)
 {
     // sin/cos of 16 directions, scaled by 256.
     static const int kDir[16][2] = {
         {256,0}, {237,98}, {181,181}, {98,237}, {0,256}, {-98,237}, {-181,181}, {-237,98},
         {-256,0}, {-237,-98}, {-181,-181}, {-98,-237}, {0,-256}, {98,-237}, {181,-181}, {237,-98},
     };
-    static const int kDist[4] = { 3200, 2600, 4000, 2000 };
 
     const int px = g_playerEntity.scaMatrixData.localMatrix.t[0];
     const int pz = g_playerEntity.scaMatrixData.localMatrix.t[2];
     const int first = rand() & 15;
 
-    for (int d = 0; d < 4; d++) {
+    for (int d = 0; d < tier->distCount; d++) {
         for (int k = 0; k < 16; k++) {
             const int* dir = kDir[(first + k * 5) & 15];
-            const int x = px + dir[0] * kDist[d] / 256;
-            const int z = pz + dir[1] * kDist[d] / 256;
-            if (x < 0 || z < 0 || x > 32000 || z > 32000) continue;
-            if (!hs_in_walk_zone(x, z)) continue;
+            const int x = px + dir[0] * tier->dist[d] / 256;
+            const int z = pz + dir[1] * tier->dist[d] / 256;
+            if (x < 0 || z < 0 || x > 32700 || z > 32700) { s_whyBounds++; continue; }
+            if (!hs_in_walk_zone(x, z)) { s_whyZone++; continue; }
 
             int clear = 1;
-            for (int step = 1; step <= 8 && clear; step++) {
-                const int lx = px + (x - px) * step / 8;
-                const int lz = pz + (z - pz) * step / 8;
-                if (!hs_in_walk_zone(lx, lz) || hs_point_blocked(lx, lz)) clear = 0;
+            int steps = tier->dist[d] / tier->stepLen;
+            if (steps < 4) steps = 4;
+            for (int step = 1; step <= steps && clear; step++) {
+                const int lx = px + (x - px) * step / steps;
+                const int lz = pz + (z - pz) * step / steps;
+                if (!hs_in_walk_zone(lx, lz)) { clear = 0; s_whyLineZone++; }
+                else if (hs_point_blocked(lx, lz, tier->radius)) { clear = 0; s_whyBlocked++; }
             }
             for (int i = 0; i < 30 && clear; i++) {
                 const Entity* e = &g_EnemiesList[i];
                 if (i == ignoreSlot || (e->status_flags & 1) == 0 || e->health < 0) continue;
                 const int dx = e->scaMatrixData.localMatrix.t[0] - x;
                 const int dz = e->scaMatrixData.localMatrix.t[2] - z;
-                if (dx > -900 && dx < 900 && dz > -900 && dz < 900) clear = 0;
+                if (dx > -700 && dx < 700 && dz > -700 && dz < 700) { clear = 0; s_whyEnemy++; }
             }
             if (clear) {
                 *outX = x;
@@ -232,6 +272,44 @@ static int hs_find_spot(int ignoreSlot, int* outX, int* outZ)
             }
         }
     }
+    return 0;
+}
+
+static int hs_find_spot(int ignoreSlot, int* outX, int* outZ)
+{
+    s_zonesMeaningful = 1;
+    s_zonesMeaningful = hs_in_walk_zone(g_playerEntity.scaMatrixData.localMatrix.t[0],
+                                        g_playerEntity.scaMatrixData.localMatrix.t[2]);
+    s_whyZone = s_whyLineZone = s_whyBlocked = s_whyEnemy = s_whyBounds = 0;
+    for (unsigned int t = 0; t < sizeof(kSpotTiers) / sizeof(kSpotTiers[0]); t++) {
+        if (hs_try_spot(&kSpotTiers[t], ignoreSlot, outX, outZ)) {
+            dbg_printf("[HIVESHOCK] spot found in tier %u: (%d, %d) player (%d, %d) stage %d room %d\n",
+                       t, *outX, *outZ, g_playerEntity.scaMatrixData.localMatrix.t[0],
+                       g_playerEntity.scaMatrixData.localMatrix.t[2], (int)g_stageId, (int)g_roomId);
+            return 1;
+        }
+    }
+    {
+        // Raw collision answers around the player, to tell a wall from a bad query.
+        const int px = g_playerEntity.scaMatrixData.localMatrix.t[0];
+        const int pz = g_playerEntity.scaMatrixData.localMatrix.t[2];
+        static const int kAxis[5][2] = { {0,0}, {700,0}, {-700,0}, {0,700}, {0,-700} };
+        char buf[160];
+        int n = 0;
+        for (int i = 0; i < 5; i++) {
+            const int r = hs_collides(px + kAxis[i][0], pz + kAxis[i][1]);
+            const int z = hs_in_walk_zone(px + kAxis[i][0], pz + kAxis[i][1]);
+            n += snprintf(buf + n, sizeof(buf) - (size_t)n, " (%+d,%+d)=col %d zone %d",
+                          kAxis[i][0], kAxis[i][1], r, z);
+        }
+        dbg_printf("[HIVESHOCK] probes:%s\n", buf);
+    }
+    dbg_printf("[HIVESHOCK] no spot: player (%d, %d) stage %d room %d zones %s; rejected: "
+               "bounds %d, end-zone %d, line-zone %d, blocked %d, enemy %d\n",
+               g_playerEntity.scaMatrixData.localMatrix.t[0],
+               g_playerEntity.scaMatrixData.localMatrix.t[2], (int)g_stageId, (int)g_roomId,
+               s_zonesMeaningful ? "used" : "ignored (placeholder)",
+               s_whyBounds, s_whyZone, s_whyLineZone, s_whyBlocked, s_whyEnemy);
     return 0;
 }
 
@@ -315,10 +393,16 @@ static int hs_spawn_in_room(const HsWaiting* w, const Entity* donor)
 {
     const int record = hs_free_record();
     const int slot = hs_free_slot();
-    if (record < 0 || slot < 0) return 0;
+    if (record < 0 || slot < 0) {
+        dbg_printf("[HIVESHOCK] in-room spawn refused: no free %s\n", record < 0 ? "record" : "slot");
+        return 0;
+    }
     // zombie_update skips its state machine without this bit, and init (which
     // takes memory from g_loadDataDestPointer) must run inside the redirect.
-    if ((g_message_flags & 0x0004) == 0) return 0;
+    if ((g_message_flags & 0x0004) == 0) {
+        dbg_printf("[HIVESHOCK] in-room spawn refused: message flag 0x0004 clear\n");
+        return 0;
+    }
 
     int x, z;
     if (!hs_find_spot(slot, &x, &z)) return 0;
@@ -332,6 +416,7 @@ static int hs_spawn_in_room(const HsWaiting* w, const Entity* donor)
     const unsigned char joints = *(const unsigned char*)(animHeader + 4);
     if (joints == 0 || joints > HS_MAX_JOINTS ||
         joints * HS_JOINT_BYTES + 0x400 > HS_SPAWN_MEM) {
+        dbg_printf("[HIVESHOCK] in-room spawn refused: donor has %u joints\n", joints);
         return 0;
     }
 
@@ -406,6 +491,8 @@ void hiveshock_room_ambush(void)
     if ((g_main_state_flags2 & MSF2_ATTRACT_DEMO) != 0) return;
     if (g_bSaturnMode) return;          // its model swaps are tied to rooms
 
+    dbg_printf("[HIVESHOCK] ambush check: %d waiting, stage %d room %d\n", s_waitingCount,
+               (int)g_stageId, (int)g_roomId);
     int kind = -1;
     int injected = 0;
     for (int i = 0; i < s_waitingCount && injected < HS_AMBUSH_SLOTS;) {
@@ -445,6 +532,7 @@ void hs_spawn_place_ambushers(void)
             s->needsPlacement = 0;
             hs_bubble_add(s->user, "WAS WAITING FOR YOU!", HS_COL_RED, 90);
         } else {
+            dbg_printf("[HIVESHOCK] ambush of kind %d found no spot, back to the list\n", s->kind);
             hs_spawn_request(s->kind, s->elite, s->user, 1);
             hs_remove_slot(s->slot);
             s->used = 0;
@@ -454,6 +542,14 @@ void hs_spawn_place_ambushers(void)
 
 void hs_spawn_update(int playerReady)
 {
+    const int playerY = g_playerEntity.scaMatrixData.localMatrix.t[1];
+    if (playerY == s_lastPlayerY) {
+        if (s_stableFrames < 1000) s_stableFrames++;
+    } else {
+        s_stableFrames = 0;
+        s_lastPlayerY = playerY;
+    }
+
     for (int i = 0; i < HS_MAX_SPAWNS; i++) {
         HsSpawn* s = &s_spawns[i];
         if (!s->used) continue;
@@ -480,14 +576,17 @@ void hs_spawn_update(int playerReady)
         return;
     }
     if (!playerReady || !g_hiveShock.enemySpawns || s_waitingCount == 0) return;
+    if (s_stableFrames < HS_STABLE_FRAMES) return;      // on stairs: wait for a level floor
 
     for (int i = 0; i < s_waitingCount; i++) {
         const Entity* donor = hs_find_donor(s_waiting[i].kind);
         if (donor == NULL) continue;
         if (hs_spawn_in_room(&s_waiting[i], donor)) {
             hs_waiting_remove(i);
+            s_cooldown = HS_SPAWN_GAP;
+        } else {
+            s_cooldown = HS_RETRY_FRAMES;   // no spot yet: look again in a moment, not every frame
         }
-        s_cooldown = HS_SPAWN_GAP;
         return;
     }
 
@@ -495,6 +594,8 @@ void hs_spawn_update(int playerReady)
     for (int i = 0; i < s_waitingCount; i++) {
         if (s_waiting[i].announced) continue;
         s_waiting[i].announced = 1;
+        dbg_printf("[HIVESHOCK] no donor for kind %d in stage %d room %d, waiting for an ambush\n",
+                   s_waiting[i].kind, (int)g_stageId, (int)g_roomId);
         char text[40];
         snprintf(text, sizeof(text), "A %s IS WAITING FOR YOU...", kKinds[s_waiting[i].kind].name);
         hs_bubble_add(s_waiting[i].user, text, HS_COL_RED, 120);
